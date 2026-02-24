@@ -1,0 +1,229 @@
+<!DOCTYPE html><html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>JARNHS BLOG</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />  <!-- Firebase SDKs -->  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/9.23.0/firebase-app.js";
+    import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/9.23.0/firebase-auth.js";
+    import { getFirestore, collection, addDoc, getDocs, query, where, doc, setDoc, getDoc } from "https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore.js";
+    import { getStorage, ref, uploadBytes, getDownloadURL } from "https://www.gstatic.com/firebasejs/9.23.0/firebase-storage.js";
+
+    // ----------------------
+    // IMPORTANT
+    // Replace this with YOUR Firebase project config
+    // ----------------------
+    const firebaseConfig = {
+      apiKey: "YOUR_API_KEY",
+      authDomain: "YOUR_PROJECT.firebaseapp.com",
+      projectId: "YOUR_PROJECT_ID",
+      storageBucket: "YOUR_PROJECT.appspot.com",
+      messagingSenderId: "SENDER_ID",
+      appId: "APP_ID"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+    const storage = getStorage(app);
+
+    const loginBox = document.getElementById("loginBox");
+    const signupBox = document.getElementById("signupBox");
+    const appBox = document.getElementById("appBox");
+    const authorList = document.getElementById("authorList");
+    const postList = document.getElementById("postList");
+
+    let currentUserProfile = null;
+
+    // ---------- AUTH STATE ----------
+    onAuthStateChanged(auth, async (user) => {
+      if (user) {
+        const snap = await getDoc(doc(db, "users", user.uid));
+        if (snap.exists()) {
+          currentUserProfile = snap.data();
+        }
+        showApp();
+        loadAuthors();
+        loadAllPosts();
+      } else {
+        showLogin();
+      }
+    });
+
+    // ---------- UI ----------
+    function showLogin(){
+      loginBox.style.display = "block";
+      signupBox.style.display = "none";
+      appBox.style.display = "none";
+    }
+
+    function showSignup(){
+      loginBox.style.display = "none";
+      signupBox.style.display = "block";
+      appBox.style.display = "none";
+    }
+
+    function showApp(){
+      loginBox.style.display = "none";
+      signupBox.style.display = "none";
+      appBox.style.display = "block";
+      document.getElementById("welcomeName").innerText = currentUserProfile?.name || "Teacher";
+    }
+
+    window.goSignup = () => showSignup();
+    window.goLogin = () => showLogin();
+
+    // ---------- STUDENT SIGN UP ----------
+    window.signupStudent = async () => {
+      const email = su_email.value;
+      const password = su_password.value;
+      const name = su_name.value;
+      const age = su_age.value;
+      const strand = su_strand.value;
+
+      const cred = await createUserWithEmailAndPassword(auth, email, password);
+
+      await setDoc(doc(db, "users", cred.user.uid), {
+        name,
+        age,
+        strand,
+        role: "student",
+        uid: cred.user.uid
+      });
+    };
+
+    // ---------- LOGIN ----------
+    window.login = async () => {
+      await signInWithEmailAndPassword(auth, li_email.value, li_password.value);
+    };
+
+    // ---------- TEACHER ACCESS (NO SIGNUP) ----------
+    window.enterAsTeacher = async () => {
+      currentUserProfile = { name: "Teacher", role: "teacher" };
+      showApp();
+      loadAuthors();
+      loadAllPosts();
+    };
+
+    // ---------- LOGOUT ----------
+    window.logout = async () => {
+      await signOut(auth);
+    };
+
+    // ---------- CREATE BLOG POST ----------
+    window.publishPost = async () => {
+      if (!currentUserProfile) return;
+
+      const title = post_title.value;
+      const content = post_content.value;
+      const file = post_image.files[0];
+
+      let imageURL = "";
+
+      if (file) {
+        const imageRef = ref(storage, "posts/" + Date.now() + "_" + file.name);
+        await uploadBytes(imageRef, file);
+        imageURL = await getDownloadURL(imageRef);
+      }
+
+      await addDoc(collection(db, "posts"), {
+        title,
+        content,
+        imageURL,
+        authorName: currentUserProfile.name,
+        authorUID: auth.currentUser?.uid || "teacher",
+        created: Date.now()
+      });
+
+      post_title.value = "";
+      post_content.value = "";
+      post_image.value = "";
+
+      loadAllPosts();
+      loadAuthors();
+    };
+
+    // ---------- LOAD AUTHORS ----------
+    async function loadAuthors(){
+      authorList.innerHTML = "";
+      const snap = await getDocs(collection(db, "posts"));
+      const authors = new Set();
+
+      snap.forEach(d => authors.add(d.data().authorName));
+
+      authors.forEach(name => {
+        const btn = document.createElement("button");
+        btn.textContent = name;
+        btn.onclick = () => loadPostsByAuthor(name);
+        authorList.appendChild(btn);
+      });
+    }
+
+    // ---------- LOAD ALL POSTS ----------
+    async function loadAllPosts(){
+      postList.innerHTML = "";
+      const snap = await getDocs(collection(db, "posts"));
+      snap.forEach(d => renderPost(d.data()));
+    }
+
+    // ---------- LOAD POSTS BY AUTHOR ----------
+    async function loadPostsByAuthor(name){
+      postList.innerHTML = "";
+      const q = query(collection(db, "posts"), where("authorName", "==", name));
+      const snap = await getDocs(q);
+      snap.forEach(d => renderPost(d.data()));
+    }
+
+    function renderPost(p){
+      const div = document.createElement("div");
+      div.className = "post";
+      div.innerHTML = `
+        <h3>${p.title}</h3>
+        <small>by ${p.authorName}</small>
+        <p>${p.content}</p>
+        ${p.imageURL ? `<img src="${p.imageURL}">` : ""}
+      `;
+      postList.appendChild(div);
+    }
+
+  </script>  <style>
+    body{font-family:Arial,Helvetica,sans-serif;margin:0;background:#f5f5f5}
+    header{background:#003a8f;color:white;padding:10px;display:flex;align-items:center;gap:10px}
+    header img{height:45px}
+    .box{padding:15px}
+    input,select,textarea{width:100%;padding:8px;margin:5px 0}
+    button{padding:8px 12px;margin:4px}
+    .post{background:white;padding:10px;margin:10px 0;border-radius:6px}
+    .post img{max-width:100%;border-radius:6px}
+    footer{text-align:center;padding:10px;color:#555}
+  </style></head>
+<body><header>
+  <img src="logo.png" alt="JARNHS Logo">
+  <h2>JARNHS BLOG</h2>
+</header><!-- LOGIN --><div id="loginBox" class="box">
+  <h3>Login (Students)</h3>
+  <input id="li_email" placeholder="Email">
+  <input id="li_password" type="password" placeholder="Password">
+  <button onclick="login()">Login</button>
+  <p>No account? <button onclick="goSignup()">Sign up as student</button></p>  <hr>
+  <h3>Teacher</h3>
+  <button onclick="enterAsTeacher()">Enter as Teacher</button>
+</div><!-- SIGNUP --><div id="signupBox" class="box" style="display:none">
+  <h3>Student Registration</h3>
+  <input id="su_name" placeholder="Full name">
+  <input id="su_age" placeholder="Age">
+  <input id="su_strand" placeholder="Strand">
+  <input id="su_email" placeholder="Email">
+  <input id="su_password" type="password" placeholder="Password">
+  <button onclick="signupStudent()">Create Account</button>
+  <button onclick="goLogin()">Back</button>
+</div><!-- APP --><div id="appBox" class="box" style="display:none">  <p>Welcome, <b id="welcomeName"></b></p>
+  <button onclick="logout()">Logout</button>  <h3>Create your blog</h3>
+  <input id="post_title" placeholder="Blog title">
+  <textarea id="post_content" placeholder="Write your blog here..."></textarea>
+  <input id="post_image" type="file" accept="image/*">
+  <button onclick="publishPost()">Publish</button>  <h3>Blog Authors</h3>
+  <div id="authorList"></div>  <h3>All Blogs</h3>
+  <div id="postList"></div></div><footer>
+  Created by "MD. Quintero"
+</footer></body>
+</html>
